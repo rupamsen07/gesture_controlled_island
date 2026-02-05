@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Gesture Island Lab</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --panel-bg: rgba(6, 14, 16, 0.62);
+      --panel-border: rgba(0, 255, 204, 0.22);
+      --panel-text: #d9f7f2;
+      --panel-muted: rgba(217, 247, 242, 0.7);
+      --panel-accent: #57f2d5;
+      --panel-warm: #ffd166;
+    }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(1200px 800px at 20% 10%, rgba(0, 255, 204, 0.12), transparent 60%),
+        radial-gradient(900px 700px at 85% 80%, rgba(59, 130, 246, 0.14), transparent 55%),
+        #0b0b0b;
+      font-family: "Space Grotesk", system-ui, sans-serif;
+    }
+
+    #panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: 280px;
+      color: var(--panel-text);
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 14px 14px 16px;
+      backdrop-filter: blur(10px);
+      z-index: 10;
+    }
+
+    .panel-title {
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .panel-subtitle {
+      font-size: 12px;
+      color: var(--panel-muted);
+      margin-top: 4px;
+    }
+
+    .panel-section {
+      margin-top: 14px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--panel-muted);
+    }
+
+    .panel-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-top: 6px;
+      font-size: 13px;
+    }
+
+    .axis-btn {
+      flex: 1;
+      margin-right: 6px;
+      padding: 6px 0;
+      border-radius: 8px;
+      border: 1px solid rgba(87, 242, 213, 0.3);
+      background: rgba(6, 14, 16, 0.55);
+      color: var(--panel-text);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .axis-btn:last-child {
+      margin-right: 0;
+    }
+
+    .axis-btn.active {
+      background: rgba(87, 242, 213, 0.2);
+      color: var(--panel-accent);
+      border-color: rgba(87, 242, 213, 0.6);
+      box-shadow: 0 0 8px rgba(87, 242, 213, 0.4);
+    }
+
+    .panel-value {
+      font-weight: 600;
+      color: var(--panel-accent);
+    }
+
+    .panel-value.warm {
+      color: var(--panel-warm);
+    }
+
+    .gesture {
+      font-size: 13px;
+      margin-top: 6px;
+      color: var(--panel-text);
+    }
+
+    .gesture span {
+      color: var(--panel-accent);
+      font-weight: 600;
+    }
+
+    #status {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--panel-muted);
+    }
+
+    /* Camera preview (required on macOS) */
+    video {
+      position: fixed;
+      bottom: 12px;
+      right: 12px;
+      width: 180px;
+      opacity: 0.25;
+      transform: scaleX(-1); /* mirror for user comfort */
+      z-index: 10;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    #dotPointer {
+      position: fixed;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff3b30;
+      box-shadow: 0 0 12px rgba(255, 59, 48, 0.8);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      display: none;
+      z-index: 12;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="panel">
+    <div class="panel-title">Island Gesture Lab</div>
+    <div class="panel-subtitle">Edit objects with hand gestures</div>
+
+    <div class="panel-section">Focus</div>
+    <div class="panel-row">
+      <div>Pointing At</div>
+      <div class="panel-value" id="hoverName">None</div>
+    </div>
+    <div class="panel-row">
+      <div>Zoom</div>
+      <div class="panel-value warm" id="modeName">Palm</div>
+    </div>
+    <div class="panel-section">Axis</div>
+    <div class="panel-row">
+      <div>Move Axis</div>
+      <div class="panel-value" id="axisName">X</div>
+    </div>
+    <div class="panel-row">
+      <button class="axis-btn" data-axis="x">X</button>
+      <button class="axis-btn" data-axis="y">Y</button>
+      <button class="axis-btn" data-axis="z">Z</button>
+    </div>
+
+    <div class="panel-section">Gestures</div>
+    <div class="gesture"><span>Pinch</span>: select + drag along active axis</div>
+    <div class="gesture"><span>Palm</span> facing camera: zoom by distance</div>
+    <div class="gesture"><span>Fist</span> (all fingers down): destroy selected</div>
+    <div class="gesture"><span>Palm</span> swipe sideways: deselect</div>
+    <div class="gesture"><span>Axis</span>: use left panel buttons</div>
+
+    <div class="panel-section">Status</div>
+    <div id="status">Initializing camera…</div>
+  </div>
+
+  <video id="video" autoplay muted playsinline></video>
+  <div id="dotPointer"></div>
+
+  <!-- THREE.JS -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+
+  <!-- MEDIAPIPE -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+  <script>
+  /* =========================================================
+     THREE.JS SCENE
+  ========================================================= */
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0e16);
+  // Disable fog to avoid blackening on zoom out
+  scene.fog = null;
+
+  const camera = new THREE.PerspectiveCamera(
+    55,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    100
+  );
+
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: "high-performance"
+  });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  document.body.appendChild(renderer.domElement);
+
+  const ambient = new THREE.HemisphereLight(0xffffff, 0xffffff, 1.25);
+  scene.add(ambient);
+  const sun = new THREE.DirectionalLight(0xffffff, 0.6);
+  sun.position.set(6, 9, 6);
+  scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.5);
+  fill.position.set(-4, 6, -2);
+  scene.add(fill);
+
+  const cameraTarget = new THREE.Vector3(0, 0.6, 0);
+  let cameraDistance = 10.0;
+  const cameraHeightRatio = 0.32;
+  const minZoom = 5.0;
+  const maxZoom = 22.0;
+
+  function updateCamera() {
+    camera.position.set(0, cameraDistance * cameraHeightRatio + 1.2, cameraDistance);
+    camera.lookAt(cameraTarget);
+  }
+  updateCamera();
+
+  // Island group (model-based)
+  const islandGroup = new THREE.Group();
+  scene.add(islandGroup);
+  const islandColliders = [];
+  const islandRay = new THREE.Raycaster();
+  const islandRayOrigin = new THREE.Vector3();
+  const islandRayDir = new THREE.Vector3(0, -1, 0);
+
+  function registerIslandColliders(object) {
+    object.traverse(child => {
+      if (child.isMesh) {
+        child.userData.lockedIsland = true;
+        islandColliders.push(child);
+      }
+    });
+  }
+
+  function getIslandHeight(x, z) {
+    if (islandColliders.length === 0) return -0.1;
+    islandRayOrigin.set(x, 6, z);
+    islandRay.set(islandRayOrigin, islandRayDir);
+    const hits = islandRay.intersectObjects(islandColliders, true);
+    if (hits.length > 0) {
+      return hits[0].point.y;
+    }
+    return -0.1;
+  }
+
+
+  // Water plane (full scene, cartoon-ish)
+  const waterGeometry = new THREE.PlaneGeometry(140, 140, 180, 180);
+  waterGeometry.rotateX(-Math.PI / 2);
+  const waterMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1e90ff,
+    roughness: 0.7,
+    metalness: 0.0
+  });
+  const water = new THREE.Mesh(waterGeometry, waterMaterial);
+  water.position.y = -1.25;
+  scene.add(water);
+
+  function updateAxisGizmo() {
+    if (!selected) {
+      axisGroup.visible = false;
+      return;
+    }
+    axisGroup.visible = true;
+    axisGroup.position.copy(selected.position);
+    axisGroup.position.y += 0.2;
+    axisGroup.scale.setScalar(1.2);
+  }
+
+  const dotPointer = document.getElementById("dotPointer");
+
+  // Highlight ring (pointer only)
+  const ringGeometry = new THREE.TorusGeometry(0.6, 0.03, 10, 64);
+  const hoverRing = new THREE.Mesh(
+    ringGeometry,
+    new THREE.MeshBasicMaterial({ color: 0x56ffe5, transparent: true, opacity: 0.75 })
+  );
+  hoverRing.rotation.x = Math.PI / 2;
+  hoverRing.visible = false;
+  scene.add(hoverRing);
+
+  // Explosion shards
+  const shards = [];
+
+  function spawnExplosion(position, colorA, colorB, radius = 0.6) {
+    const shardGeometry = new THREE.TetrahedronGeometry(0.06, 0);
+    const count = Math.min(90, Math.floor(36 + radius * 50));
+    for (let i = 0; i < count; i++) {
+      const shardMaterial = new THREE.MeshStandardMaterial({
+        color: i % 2 === 0 ? colorA : colorB,
+        metalness: 0.6,
+        roughness: 0.3,
+        emissive: 0x061725,
+        emissiveIntensity: 0.7,
+        transparent: true,
+        opacity: 1
+      });
+      const shard = new THREE.Mesh(shardGeometry, shardMaterial);
+      const dir = new THREE.Vector3(
+        (Math.random() - 0.5),
+        (Math.random() - 0.2),
+        (Math.random() - 0.5)
+      ).normalize();
+      const speed = 1.4 + Math.random() * 2.2;
+      shard.position.copy(position).addScaledVector(dir, 0.2 + Math.random() * 0.3);
+      shard.userData.velocity = dir.multiplyScalar(speed);
+      shard.userData.spin = new THREE.Vector3(
+        Math.random() * 2,
+        Math.random() * 2,
+        Math.random() * 2
+      );
+      shard.userData.life = 1.5 + Math.random() * 1.2;
+      shard.userData.age = 0;
+      shards.push(shard);
+      scene.add(shard);
+    }
+  }
+
+  /* =========================================================
+     MODEL LOADING
+  ========================================================= */
+
+  const selectableRoots = [];
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+
+  const hoverNameEl = document.getElementById("hoverName");
+  const modeNameEl = document.getElementById("modeName");
+  const axisNameEl = document.getElementById("axisName");
+  const statusEl = document.getElementById("status");
+  let cameraStatus = "Pending";
+  let modelStatus = "Booting…";
+  const updateStatus = () => {
+    statusEl.textContent = `Camera: ${cameraStatus} • Models: ${modelStatus}`;
+  };
+  const setCameraStatus = text => {
+    cameraStatus = text;
+    updateStatus();
+  };
+  const setModelStatus = text => {
+    modelStatus = text;
+    updateStatus();
+  };
+  updateStatus();
+
+  let hovered = null;
+  let selected = null;
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.1);
+  const dragOffset = new THREE.Vector3();
+  let activeAxis = null;
+  const axisGroup = new THREE.Group();
+  axisGroup.visible = false;
+  scene.add(axisGroup);
+
+  const axisMaterial = {
+    x: new THREE.MeshBasicMaterial({ color: 0xff4d4d, depthTest: false }),
+    y: new THREE.MeshBasicMaterial({ color: 0x4dff6a, depthTest: false }),
+    z: new THREE.MeshBasicMaterial({ color: 0x4da3ff, depthTest: false })
+  };
+  const axisPickers = [];
+
+  function buildAxisGizmo() {
+    const axisLength = 0.9;
+    const axisRadius = 0.02;
+    const coneRadius = 0.05;
+    const coneLength = 0.12;
+
+    const xAxis = new THREE.Mesh(new THREE.CylinderGeometry(axisRadius, axisRadius, axisLength, 12), axisMaterial.x);
+    xAxis.rotation.z = Math.PI / 2;
+    xAxis.position.x = axisLength / 2;
+    xAxis.userData.axis = "x";
+    axisGroup.add(xAxis);
+
+    const xCone = new THREE.Mesh(new THREE.ConeGeometry(coneRadius, coneLength, 12), axisMaterial.x);
+    xCone.rotation.z = -Math.PI / 2;
+    xCone.position.x = axisLength + coneLength * 0.5;
+    xCone.userData.axis = "x";
+    axisGroup.add(xCone);
+
+    const yAxis = new THREE.Mesh(new THREE.CylinderGeometry(axisRadius, axisRadius, axisLength, 12), axisMaterial.y);
+    yAxis.position.y = axisLength / 2;
+    yAxis.userData.axis = "y";
+    axisGroup.add(yAxis);
+
+    const yCone = new THREE.Mesh(new THREE.ConeGeometry(coneRadius, coneLength, 12), axisMaterial.y);
+    yCone.position.y = axisLength + coneLength * 0.5;
+    yCone.userData.axis = "y";
+    axisGroup.add(yCone);
+
+    const zAxis = new THREE.Mesh(new THREE.CylinderGeometry(axisRadius, axisRadius, axisLength, 12), axisMaterial.z);
+    zAxis.rotation.x = Math.PI / 2;
+    zAxis.position.z = axisLength / 2;
+    zAxis.userData.axis = "z";
+    axisGroup.add(zAxis);
+
+    const zCone = new THREE.Mesh(new THREE.ConeGeometry(coneRadius, coneLength, 12), axisMaterial.z);
+    zCone.rotation.x = Math.PI / 2;
+    zCone.position.z = axisLength + coneLength * 0.5;
+    zCone.userData.axis = "z";
+    axisGroup.add(zCone);
+
+    axisGroup.traverse(obj => {
+      if (obj.isMesh) {
+        obj.renderOrder = 3;
+        axisPickers.push(obj);
+      }
+    });
+  }
+  buildAxisGizmo();
+
+  function updateHoverUI() {
+    if (selected) {
+      const axisLabel = activeAxis ? activeAxis.toUpperCase() : "None";
+      hoverNameEl.textContent = `${selected.userData.name} (Axis ${axisLabel})`;
+      axisNameEl.textContent = axisLabel;
+      return;
+    }
+    hoverNameEl.textContent = hovered ? hovered.userData.name : "None";
+    axisNameEl.textContent = activeAxis ? activeAxis.toUpperCase() : "None";
+  }
+
+  function setHovered(object) {
+    if (hovered === object) return;
+    hovered = object;
+    updateHoverUI();
+  }
+
+  function setSelected(object) {
+    selected = object;
+    activeAxis = activeAxis || "x";
+    axisNameEl.textContent = activeAxis.toUpperCase();
+    document.querySelectorAll(".axis-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.axis === activeAxis);
+    });
+    axisGroup.visible = !!selected;
+    updateAxisGizmo();
+    updateHoverUI();
+  }
+
+  function clearSelection() {
+    selected = null;
+    activeAxis = null;
+    axisGroup.visible = false;
+    axisNameEl.textContent = "None";
+    document.querySelectorAll(".axis-btn").forEach(btn => {
+      btn.classList.remove("active");
+    });
+    updateAxisGizmo();
+    updateHoverUI();
+  }
+
+  function positionRing(ring, object) {
+    if (!object) {
+      ring.visible = false;
+      return;
+    }
+    const box = new THREE.Box3().setFromObject(object);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+    const radius = Math.max(size.x, size.z) * 0.55;
+    ring.scale.setScalar(radius / 0.6);
+    ring.position.set(center.x, box.min.y + 0.04, center.z);
+    ring.visible = true;
+  }
+
+  function addSelectable(root, name) {
+    root.userData.selectableRoot = root;
+    root.userData.name = name;
+    root.userData.velocity = new THREE.Vector3();
+    root.userData.falling = false;
+    selectableRoots.push(root);
+    scene.add(root);
+  }
+
+  function removeSelectable(root) {
+    const idx = selectableRoots.indexOf(root);
+    if (idx >= 0) selectableRoots.splice(idx, 1);
+  }
+
+  renderer.domElement.addEventListener("click", event => {
+    if (!selected) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const mouse = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(axisPickers, true);
+    if (hits.length > 0) {
+      activeAxis = hits[0].object.userData.axis || activeAxis;
+      updateHoverUI();
+    }
+  });
+
+  document.querySelectorAll(".axis-btn").forEach(button => {
+    button.addEventListener("click", event => {
+      const axis = event.currentTarget.dataset.axis;
+      if (!axis) return;
+      activeAxis = axis;
+      document.querySelectorAll(".axis-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.axis === axis);
+      });
+      updateHoverUI();
+    });
+  });
+
+  const assetPath = path => encodeURI(path);
+  const textureLoader = new THREE.TextureLoader();
+  let modelLoadFailed = false;
+  const pirateTexturePath = assetPath("models/textures/colormap.png");
+  const islandTexturePath = assetPath("low-poly-island/textures/gltf_embedded_0.png");
+  let islandReady = false;
+  let pendingTreeMaterial = null;
+
+  function parseOBJ(text, material, options = {}) {
+    const flipV = options.flipV !== false;
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const finalPositions = [];
+    const finalNormals = [];
+    const finalUvs = [];
+
+    const lines = text.split("\n");
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const parts = line.split(/\s+/);
+      const type = parts[0];
+      if (type === "v") {
+        positions.push([
+          parseFloat(parts[1]),
+          parseFloat(parts[2]),
+          parseFloat(parts[3])
+        ]);
+      } else if (type === "vn") {
+        normals.push([
+          parseFloat(parts[1]),
+          parseFloat(parts[2]),
+          parseFloat(parts[3])
+        ]);
+      } else if (type === "vt") {
+        uvs.push([
+          parseFloat(parts[1]),
+          parseFloat(parts[2])
+        ]);
+      } else if (type === "f") {
+        const verts = parts.slice(1).map(token => {
+          const [v, vt, vn] = token.split("/");
+          return {
+            v: parseInt(v, 10) - 1,
+            vt: vt ? parseInt(vt, 10) - 1 : null,
+            vn: vn ? parseInt(vn, 10) - 1 : null
+          };
+        });
+        for (let i = 1; i < verts.length - 1; i++) {
+          const tri = [verts[0], verts[i], verts[i + 1]];
+          tri.forEach(idx => {
+            const pos = positions[idx.v];
+            finalPositions.push(pos[0], pos[1], pos[2]);
+            if (idx.vn !== null && normals[idx.vn]) {
+              const norm = normals[idx.vn];
+              finalNormals.push(norm[0], norm[1], norm[2]);
+            }
+            if (idx.vt !== null && uvs[idx.vt]) {
+              const uv = uvs[idx.vt];
+              finalUvs.push(uv[0], flipV ? 1 - uv[1] : uv[1]);
+            }
+          });
+        }
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(finalPositions, 3));
+    if (finalUvs.length > 0) {
+      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(finalUvs, 2));
+    }
+    if (finalNormals.length > 0) {
+      geometry.setAttribute("normal", new THREE.Float32BufferAttribute(finalNormals, 3));
+    } else {
+      geometry.computeVertexNormals();
+    }
+    const mesh = new THREE.Mesh(geometry, material);
+    const group = new THREE.Group();
+    group.add(mesh);
+    return group;
+  }
+
+  async function loadIslandOBJ(material) {
+    try {
+      const response = await fetch(assetPath("models/island.obj"));
+      if (!response.ok) {
+        setModelStatus("Island load failed");
+        return;
+      }
+      const text = await response.text();
+      const island = parseOBJ(text, material, { flipV: false });
+      island.scale.setScalar(6.5);
+      island.position.set(0, -2, 0);
+      islandGroup.add(island);
+      registerIslandColliders(island);
+      islandReady = true;
+      if (pendingTreeMaterial) {
+        loadPropsWithMaterial(pendingTreeMaterial);
+        pendingTreeMaterial = null;
+      }
+      setModelStatus("Island loaded");
+    } catch {
+      setModelStatus("Island load failed");
+    }
+  }
+
+  function queueTrees(material) {
+    if (islandReady) {
+      loadPropsWithMaterial(material);
+    } else {
+      pendingTreeMaterial = material;
+    }
+  }
+
+  function loadPropsWithMaterial(sharedMaterial) {
+    async function loadOBJ(path, key) {
+      try {
+        const response = await fetch(assetPath(path));
+        if (!response.ok) return { key, object: null };
+        const text = await response.text();
+        return { key, object: parseOBJ(text, sharedMaterial) };
+      } catch {
+        return { key, object: null };
+      }
+    }
+
+    const loadList = [
+      { key: "palmStraight", path: "models/palm-straight.obj" },
+      { key: "palmBend", path: "models/palm-bend.obj" },
+      { key: "rocksC", path: "models/rocks-sand-c.obj" },
+      { key: "dock", path: "models/structure-platform-dock-small.obj" },
+      { key: "boat", path: "models/boat-row-small.obj" },
+      { key: "towerBase", path: "models/tower-base.obj" },
+      { key: "towerMiddle", path: "models/tower-middle.obj" }
+    ];
+
+    Promise.all(loadList.map(item => loadOBJ(item.path, item.key)))
+      .then(results => {
+        const assets = {};
+        let loadedCount = 0;
+        results.forEach(result => {
+          if (result.object) {
+            assets[result.key] = result.object;
+            loadedCount += 1;
+          }
+        });
+
+        if (loadedCount === 0) {
+          setModelStatus("Load failed (no models)");
+          modelLoadFailed = true;
+          return;
+        }
+
+        const palmStraight = assets.palmStraight;
+        const palmBend = assets.palmBend;
+        const rocksC = assets.rocksC;
+        const dock = assets.dock;
+        const boat = assets.boat;
+        const towerBase = assets.towerBase;
+        const towerMiddle = assets.towerMiddle;
+
+        function placeOnIsland(object, x, z, yOffset = 0) {
+          const groundY = getIslandHeight(x, z);
+          object.position.set(x, groundY + yOffset, z);
+        }
+
+        if (palmStraight) {
+          palmStraight.scale.setScalar(0.56);
+          palmStraight.rotation.y = 0.6;
+          placeOnIsland(palmStraight, -1.2, -0.4, 0.05);
+          addSelectable(palmStraight, "Palm Tree");
+        }
+
+        if (palmBend) {
+          palmBend.scale.setScalar(0.56);
+          palmBend.rotation.y = -0.8;
+          placeOnIsland(palmBend, 1.1, 0.6, 0.05);
+          addSelectable(palmBend, "Palm Tree");
+        }
+
+        if (rocksC) {
+          const rock = rocksC;
+          rock.scale.setScalar(0.56);
+          rock.rotation.y = 0.9;
+          placeOnIsland(rock, 0.4, 0.2, 0.0);
+          addSelectable(rock, "Rock Cluster");
+        }
+
+        if (dock) {
+          dock.scale.setScalar(0.56);
+          dock.rotation.y = 0.2;
+          placeOnIsland(dock, -0.6, 1.6, 0.0);
+          addSelectable(dock, "Dock");
+        }
+
+        if (boat) {
+          boat.scale.setScalar(0.56);
+          boat.rotation.y = -0.5;
+          boat.position.set(1.4, -1.0, 2.2);
+          addSelectable(boat, "Row Boat");
+        }
+
+        if (towerBase && towerMiddle) {
+          const towerGroup = new THREE.Group();
+          towerBase.scale.setScalar(0.56);
+          towerMiddle.scale.setScalar(0.56);
+          towerBase.position.set(0, 0, 0);
+
+          const baseBox = new THREE.Box3().setFromObject(towerBase);
+          const baseHeight = baseBox.max.y - baseBox.min.y;
+          towerMiddle.position.set(0, baseHeight * 0.96, 0);
+
+          towerGroup.add(towerBase);
+          towerGroup.add(towerMiddle);
+          placeOnIsland(towerGroup, 0.8, -0.9, 0.0);
+          towerGroup.rotation.y = 0.15;
+          addSelectable(towerGroup, "Tower");
+        }
+
+        setModelStatus("Models ready");
+      });
+  }
+
+  setModelStatus("Loading island models…");
+
+  textureLoader.load(
+    islandTexturePath,
+    texture => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      const islandMaterial = new THREE.MeshStandardMaterial({
+        map: texture,
+        roughness: 0.85,
+        metalness: 0.02
+      });
+      loadIslandOBJ(islandMaterial);
+      textureLoader.load(
+        pirateTexturePath,
+        treeTexture => {
+          treeTexture.colorSpace = THREE.SRGBColorSpace;
+          treeTexture.flipY = false;
+          const treeMaterial = new THREE.MeshStandardMaterial({
+            map: treeTexture,
+            roughness: 0.9,
+            metalness: 0.05
+          });
+          queueTrees(treeMaterial);
+        },
+        undefined,
+        () => {
+          const treeMaterial = new THREE.MeshStandardMaterial({
+            color: 0x8fbfa4,
+            roughness: 0.9,
+            metalness: 0.05
+          });
+          queueTrees(treeMaterial);
+        }
+      );
+    },
+    undefined,
+    () => {
+      setModelStatus("Island texture missing (flat)");
+      const flatMaterial = new THREE.MeshStandardMaterial({
+        color: 0x8fbfa4,
+        roughness: 0.9,
+        metalness: 0.05
+      });
+      loadIslandOBJ(flatMaterial);
+      const treeMaterial = new THREE.MeshStandardMaterial({
+        color: 0x8fbfa4,
+        roughness: 0.9,
+        metalness: 0.05
+      });
+      queueTrees(treeMaterial);
+    }
+  );
+
+  /* =========================================================
+     HAND TRACKING + INTERACTIONS
+  ========================================================= */
+
+  const video = document.getElementById("video");
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("Camera API unavailable");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480 }
+    });
+    video.srcObject = stream;
+    await video.play();
+  }
+
+  let hands = null;
+
+  function buildHands() {
+    const instance = new Hands({
+      locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+    });
+
+    instance.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 0,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+
+    instance.onResults(results => {
+      lastHandsResultAt = performance.now();
+      if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+        noHandFrames++;
+        if (noHandFrames > 12) {
+          setCameraStatus("No hand detected");
+        }
+        setHovered(null);
+        setDotPointer(0, 0, false);
+        smoothedPalm = null;
+        palmFrames = 0;
+        palmBaseline = null;
+        lastPalmZoom = null;
+        pointerFrames = 0;
+        pointerHold = false;
+        palmOpenFrames = 0;
+        fistFrames = 0;
+        lastPalmX = null;
+        pinchFrames = 0;
+        pinchActive = false;
+        pinchSelecting = false;
+        return;
+      }
+
+      noHandFrames = 0;
+      setCameraStatus("Hand detected");
+
+      const landmarks = results.multiHandLandmarks[0];
+      const indexExtended = isFingerExtended(landmarks, 8, 6, 5);
+      const middleExtended = isFingerExtended(landmarks, 12, 10, 9);
+      const ringExtended = isFingerExtended(landmarks, 16, 14, 13);
+      const pinkyExtended = isFingerExtended(landmarks, 20, 18, 17);
+
+      const wrist = landmarks[0];
+      const middleTip = landmarks[12];
+      const indexTip = landmarks[8];
+      const palmSize = distance(wrist, middleTip);
+      const palmActive = indexExtended && middleExtended && ringExtended && pinkyExtended;
+      const pointerActive = indexExtended && !middleExtended && !ringExtended && !pinkyExtended;
+      const pinchDistance = distance(landmarks[4], landmarks[8]);
+      pinchActive = pinchDistance < 0.06;
+
+      const rawX = (0.5 - indexTip.x) * 2;
+      const rawY = (0.5 - indexTip.y) * 2;
+      ndc.x = THREE.MathUtils.lerp(ndc.x, rawX, 0.25);
+      ndc.y = THREE.MathUtils.lerp(ndc.y, rawY, 0.25);
+
+      if (pointerActive) {
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(selectableRoots, true);
+        const screenX = ((ndc.x + 1) / 2) * window.innerWidth;
+        const screenY = ((1 - ndc.y) / 2) * window.innerHeight;
+        pointerX = THREE.MathUtils.lerp(pointerX, screenX, 0.35);
+        pointerY = THREE.MathUtils.lerp(pointerY, screenY, 0.35);
+        pointerFrames = Math.min(pointerFrames + 1, 6);
+        pointerHold = pointerFrames > 2;
+        setDotPointer(pointerX, pointerY, pointerHold);
+
+        if (hits.length > 0) {
+          let target = hits[0].object;
+          while (target && !target.userData.selectableRoot) {
+            target = target.parent;
+          }
+          if (pointerHold) {
+            setHovered(target || null);
+            positionRing(hoverRing, target || null);
+          } else {
+            setHovered(null);
+            hoverRing.visible = false;
+          }
+        } else {
+          setHovered(null);
+          hoverRing.visible = false;
+          if (!pointerHold) {
+            setDotPointer(0, 0, false);
+          }
+        }
+      } else {
+        setHovered(null);
+        hoverRing.visible = false;
+        setDotPointer(0, 0, false);
+        pointerFrames = 0;
+        pointerHold = false;
+      }
+
+      // Pinch select + drag
+      if (pinchActive) {
+        pinchFrames++;
+        if (!pinchSelecting && pinchFrames > 1) {
+          pinchSelecting = true;
+          if (!selected && hovered) {
+            setSelected(hovered);
+          }
+        }
+        if (selected && activeAxis) {
+          if (!pinchStartNdc) {
+            pinchStartNdc = ndc.clone();
+            pinchStartPos = selected.position.clone();
+            pinchStartZ = indexTip.z || 0;
+          }
+          const dx = ndc.x - pinchStartNdc.x;
+          const dy = ndc.y - pinchStartNdc.y;
+          if (activeAxis === "x") {
+            selected.position.x = pinchStartPos.x + dx * 6.0;
+          } else if (activeAxis === "y") {
+            selected.position.y = pinchStartPos.y + dy * 6.0;
+          } else if (activeAxis === "z") {
+            selected.position.z = pinchStartPos.z + dy * 8.0;
+          }
+          const groundY = getIslandHeight(selected.position.x, selected.position.z) + 0.02;
+          if (selected.position.y < groundY) {
+            selected.position.y = groundY;
+          }
+        }
+      } else {
+        pinchFrames = 0;
+        pinchSelecting = false;
+        pinchStartNdc = null;
+        pinchStartPos = null;
+        pinchStartZ = null;
+      }
+
+      if (palmActive) {
+        palmFrames++;
+        if (palmFrames > 2) {
+          applyPalmZoom(palmSize);
+        }
+        palmOpenFrames = Math.min(palmOpenFrames + 1, 20);
+        if (lastPalmX !== null) {
+          const dx = landmarks[0].x - lastPalmX;
+          if (Math.abs(dx) > 0.08) {
+            if (selected) {
+              dropSelected();
+              clearSelection();
+            }
+          }
+        }
+        lastPalmX = landmarks[0].x;
+        hoverRing.visible = false;
+        setHovered(null);
+        setDotPointer(0, 0, false);
+        modeNameEl.textContent = "Palm Zoom";
+      } else {
+        palmFrames = 0;
+        smoothedPalm = null;
+        palmBaseline = null;
+        lastPalmZoom = null;
+        palmOpenFrames = Math.max(0, palmOpenFrames - 1);
+        lastPalmX = null;
+        modeNameEl.textContent = "Pointer";
+      }
+
+      updateAxisGizmo();
+
+      // Fist destroys selected
+      const fist = !indexExtended && !middleExtended && !ringExtended && !pinkyExtended;
+      if (fist && palmOpenFrames > 1 && selected) {
+        fistFrames++;
+        if (fistFrames > 4) {
+          destroySelected();
+          fistFrames = 0;
+        }
+      } else {
+        fistFrames = 0;
+      }
+    });
+
+    return instance;
+  }
+
+  let noHandFrames = 0;
+  let smoothedPalm = null;
+  let palmFrames = 0;
+  let palmBaseline = null;
+  let pointerFrames = 0;
+  let pointerHold = false;
+  let pointerX = window.innerWidth * 0.5;
+  let pointerY = window.innerHeight * 0.5;
+  let lastPalmZoom = null;
+  let palmOpenFrames = 0;
+  let fistFrames = 0;
+  let lastPalmX = null;
+  let pinchFrames = 0;
+  let pinchActive = false;
+  let pinchSelecting = false;
+  let pinchStartNdc = null;
+  let pinchStartPos = null;
+  let pinchStartZ = null;
+
+  function distance(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function isFingerExtended(landmarks, tip, pip, mcp) {
+    const a = landmarks[mcp];
+    const b = landmarks[pip];
+    const c = landmarks[tip];
+    const abx = a.x - b.x;
+    const aby = a.y - b.y;
+    const abz = (a.z || 0) - (b.z || 0);
+    const cbx = c.x - b.x;
+    const cby = c.y - b.y;
+    const cbz = (c.z || 0) - (b.z || 0);
+    const dot = abx * cbx + aby * cby + abz * cbz;
+    const abLen = Math.sqrt(abx * abx + aby * aby + abz * abz);
+    const cbLen = Math.sqrt(cbx * cbx + cby * cby + cbz * cbz);
+    const angle = Math.acos(Math.min(Math.max(dot / (abLen * cbLen + 1e-6), -1), 1));
+    return angle > 2.5;
+  }
+
+  function setDotPointer(x, y, visible) {
+    if (!visible) {
+      dotPointer.style.display = "none";
+      return;
+    }
+    dotPointer.style.display = "block";
+    dotPointer.style.left = `${x}px`;
+    dotPointer.style.top = `${y}px`;
+  }
+
+  function applyPalmZoom(palmSize) {
+    if (smoothedPalm === null) {
+      smoothedPalm = palmSize;
+      palmBaseline = palmSize;
+      lastPalmZoom = palmSize;
+      return;
+    }
+    smoothedPalm += (palmSize - smoothedPalm) * 0.22;
+    const offset = smoothedPalm - palmBaseline;
+    const delta = smoothedPalm - (lastPalmZoom ?? smoothedPalm);
+    lastPalmZoom = smoothedPalm;
+    if (Math.abs(delta) < 0.0015) return;
+    cameraDistance = THREE.MathUtils.clamp(
+      cameraDistance - delta * 22,
+      minZoom,
+      maxZoom
+    );
+    updateCamera();
+  }
+
+  function destroySelected() {
+    if (!selected) return;
+    const doomed = selected;
+    const box = new THREE.Box3().setFromObject(doomed);
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    const radius = Math.max(size.x, size.y, size.z) * 0.4;
+    spawnExplosion(center, 0x63d9ff, 0xffd196, radius);
+    scene.remove(doomed);
+    removeSelectable(doomed);
+    if (hovered === doomed) {
+      setHovered(null);
+      hoverRing.visible = false;
+    }
+    clearSelection();
+  }
+
+  function dropSelected() {
+    if (!selected) return;
+    const target = selected;
+    const box = new THREE.Box3().setFromObject(target);
+    const bottom = box.min.y;
+    const groundY = getIslandHeight(target.position.x, target.position.z);
+    if (bottom > groundY + 0.02) {
+      target.userData.falling = true;
+      target.userData.velocity.set(0, 0, 0);
+    }
+  }
+
+  let lastHandsResultAt = performance.now();
+  hands = buildHands();
+
+  let handLoopActive = true;
+
+  async function handLoop() {
+    if (!handLoopActive) return;
+    try {
+      if (!hands) {
+        hands = buildHands();
+      }
+      if (video.readyState >= 2) {
+        await hands.send({ image: video });
+      }
+    } catch (error) {
+      setCameraStatus("Hand tracking stalled, retrying…");
+    } finally {
+      requestAnimationFrame(handLoop);
+    }
+  }
+
+  function handleCameraError(error) {
+    const needsSecure = !window.isSecureContext;
+    setCameraStatus(
+      needsSecure
+        ? "Needs https or localhost"
+        : "Blocked. Click anywhere to retry"
+    );
+    const retry = () => {
+      setCameraStatus("Requesting camera…");
+      startCamera().then(handLoop).catch(handleCameraError);
+    };
+    window.addEventListener("click", retry, { once: true });
+  }
+
+  setCameraStatus("Requesting camera…");
+  startCamera().then(handLoop).catch(handleCameraError);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      handLoopActive = true;
+      handLoop();
+    }
+  });
+
+  video.addEventListener("pause", () => {
+    setCameraStatus("Camera paused, retrying…");
+    startCamera().then(handLoop).catch(handleCameraError);
+  });
+
+  // Watchdog: keep hand tracking alive indefinitely
+  setInterval(() => {
+    const now = performance.now();
+    if (now - lastHandsResultAt > 2500) {
+      setCameraStatus("Reconnecting hand tracking…");
+      hands = buildHands();
+      startCamera().then(handLoop).catch(handleCameraError);
+      lastHandsResultAt = now;
+    }
+  }, 1500);
+
+  window.addEventListener("error", event => {
+    if (event && event.message) {
+      setModelStatus(`Error: ${event.message}`);
+    }
+  });
+
+  /* =========================================================
+     ANIMATION LOOP
+  ========================================================= */
+
+  const clock = new THREE.Clock();
+  let waterTick = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.033, clock.getDelta());
+
+    // Water waves (multi-layer for realism)
+    waterTick += 1;
+    const time = clock.elapsedTime;
+    const waterPos = waterGeometry.attributes.position;
+    for (let i = 0; i < waterPos.count; i++) {
+      const x = waterPos.getX(i);
+      const z = waterPos.getZ(i);
+      const wave1 = Math.sin(x * 0.12 + time * 0.8) * 0.08;
+      const wave2 = Math.cos(z * 0.16 + time * 0.55) * 0.06;
+      const wave3 = Math.sin((x + z) * 0.08 + time * 0.35) * 0.05;
+      const wave4 = Math.cos((x - z) * 0.2 + time * 0.9) * 0.03;
+      waterPos.setY(i, wave1 + wave2 + wave3 + wave4 - 0.03);
+    }
+    waterPos.needsUpdate = true;
+    if (waterTick % 3 === 0) {
+      waterGeometry.computeVertexNormals();
+    }
+
+    // Explosion shards
+    for (let i = shards.length - 1; i >= 0; i--) {
+      const shard = shards[i];
+      shard.userData.age += dt;
+      shard.userData.velocity.y -= 0.9 * dt;
+      shard.userData.velocity.multiplyScalar(1 - 0.9 * dt);
+      shard.position.add(shard.userData.velocity.clone().multiplyScalar(dt));
+      shard.rotation.x += shard.userData.spin.x * dt;
+      shard.rotation.y += shard.userData.spin.y * dt;
+      shard.rotation.z += shard.userData.spin.z * dt;
+      const life = shard.userData.life;
+      const t = shard.userData.age / life;
+      shard.material.opacity = Math.max(0, 1 - t);
+      if (shard.userData.age >= life) {
+        scene.remove(shard);
+        shards.splice(i, 1);
+      }
+    }
+
+    // Drop physics + island collision
+    selectableRoots.forEach(obj => {
+      const groundY = getIslandHeight(obj.position.x, obj.position.z) + 0.02;
+      if (obj.userData.falling) {
+        obj.userData.velocity.y -= 1.6 * dt;
+        obj.position.y += obj.userData.velocity.y * dt;
+        if (obj.position.y <= groundY) {
+          obj.position.y = groundY;
+          obj.userData.velocity.y = 0;
+          obj.userData.falling = false;
+        }
+      } else if (obj !== selected && obj.position.y < groundY) {
+        obj.position.y = groundY;
+      }
+    });
+
+    updateAxisGizmo();
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+
+  /* =========================================================
+     RESIZE
+  ========================================================= */
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    pointerX = window.innerWidth * 0.5;
+    pointerY = window.innerHeight * 0.5;
+  });
+  </script>
+</body>
+</html>
